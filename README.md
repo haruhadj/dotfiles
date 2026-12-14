@@ -8,12 +8,15 @@ From the checkout, run one of these commands as your regular user.
 
 ```bash
 cd ~/dotfiles
+./install                 # Interactive menu
 ./install nvim
 ./install zsh starship tmux
 ./install all
 ```
 
-Use `./install --help` to list packages. The installer only links configs. It does not download dependencies, change your login shell, or start applications. Restart the affected apps after installing.
+The menu starts with nothing selected. Use **↑/↓** or **k/j** to move, **Space** to toggle, **A** to select or clear all, and **Enter** to review. Press **Q** to quit or **Ctrl+C** to cancel before installing. Confirm with Enter or Y. Installed and partially linked packages are marked automatically. Set `NO_COLOR=1` to disable colors.
+
+With arguments, the installer runs without a prompt. For scripts or redirected input, specify packages or `all`. Use `./install --help` to list packages. The installer only links configs. It does not download dependencies, change your login shell, or start applications. Restart the affected apps after installing.
 
 | Package | Managed paths under home | Setup |
 | --- | --- | --- |
@@ -71,4 +74,4 @@ Use the corresponding paths for other files or directories. Omit trailing slashe
 
 Set your own Git author name and email before committing. For GitHub CLI authentication run `gh auth login` and `gh auth setup-git` separately. Review `git diff --cached` before committing.
 
-To add a package, mirror its home paths under a new package directory. Add its name to the packages array and its targets to the case statement in install. Test with `HOME="$(mktemp -d)" ./install PACKAGE` before using your real home.
+To add a package, mirror its home paths under a new package directory. Add its name to the packages array, its description in the same position in descriptions, and its targets to the case statement in install. Test with `HOME="$(mktemp -d)" ./install PACKAGE` before using your real home.

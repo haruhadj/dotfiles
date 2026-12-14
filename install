@@ -4,27 +4,103 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
 : "${HOME:?Set HOME before installing}"
 packages=(nvim zsh tmux starship alacritty bash)
-usage() { printf 'Usage: ./install all | ./install PACKAGE ...\nPackages: %s\n' "${packages[*]}"; }
+usage() { printf 'Usage: ./install | ./install all | ./install PACKAGE ...\nPackages: %s\n' "${packages[*]}"; }
 
-if (( $# == 0 )); then usage >&2; exit 2; fi
-case "$1" in
-  -h|--help) usage; exit 0 ;;
-  all) if (( $# != 1 )); then usage >&2; exit 2; fi
-       set -- "${packages[@]}" ;;
-esac
+green= cyan= reset=
+if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} ]]; then
+  green=$'\e[32m' cyan=$'\e[36m' reset=$'\e[0m'
+fi
 
-# Collect every target before touching HOME.
-targets=()
-for package in "$@"; do
-  case "$package" in
-    nvim|alacritty) targets+=("$package/.config/$package") ;;
-    zsh) targets+=(zsh/.zshrc zsh/.zprofile zsh/.zshenv zsh/.local/share/zsh-fishlike/init.zsh) ;;
-    tmux) targets+=(tmux/.tmux.conf) ;;
-    starship) targets+=(starship/.config/starship.toml) ;;
-    bash) targets+=(bash/.bashrc bash/.profile) ;;
-    *) printf 'Unknown package: %s\n' "$package" >&2; usage >&2; exit 2 ;;
+linked() {
+  [[ -L $HOME/${1#*/} && $HOME/${1#*/} -ef $repo/$1 ]]
+}
+
+collect_targets() {
+  local package
+  targets=()
+  for package in "$@"; do
+    case "$package" in
+      nvim|alacritty) targets+=("$package/.config/$package") ;;
+      zsh) targets+=(zsh/.zshrc zsh/.zprofile zsh/.zshenv zsh/.local/share/zsh-fishlike/init.zsh) ;;
+      tmux) targets+=(tmux/.tmux.conf) ;;
+      starship) targets+=(starship/.config/starship.toml) ;;
+      bash) targets+=(bash/.bashrc bash/.profile) ;;
+      *) printf 'Unknown package: %s\n' "$package" >&2; usage >&2; exit 2 ;;
+    esac
+  done
+}
+
+choose_packages() {
+  local -a descriptions=(LazyVim 'Fish-like Zsh' 'Catppuccin + plugins' 'Shell prompt' 'Catppuccin Mocha' 'Shell configuration')
+  local -a status=() selected=()
+  local i target key seq mark pointer answer count cursor=0 total=${#packages[@]}
+  for i in "${!packages[@]}"; do
+    collect_targets "${packages[i]}"
+    count=0
+    for target in "${targets[@]}"; do
+      if linked "$target"; then ((++count)); fi
+    done
+    status[i]=''
+    if (( count == ${#targets[@]} )); then
+      status[i]="${green}installed${reset}"
+    elif (( count )); then
+      status[i]='partial'
+    fi
+  done
+
+  trap 'printf "\nCancelled.\n"; exit 130' INT
+  while :; do
+    if [[ ${TERM:-dumb} != dumb ]]; then printf '\e[H\e[2J'; fi
+    printf '%sDotfiles installer%s\n\n' "$cyan" "$reset"
+    for i in "${!packages[@]}"; do
+      pointer=' ' mark=' '
+      if (( i == cursor )); then pointer="${cyan}>${reset}"; fi
+      if [[ ${selected[i]:-} ]]; then mark="${green}x${reset}"; fi
+      printf '%s [%s] %-10s %-22s %s\n' "$pointer" "$mark" "${packages[i]}" "${descriptions[i]}" "${status[i]}"
+    done
+    printf '\n%d of %d selected\nUp/Down Move   Space Toggle   A All/None   Enter Review   Q Quit\n' "${#selected[@]}" "$total"
+    IFS= read -rsn1 key || exit 0
+    if [[ $key == $'\e' ]]; then
+      IFS= read -rsn2 -t 0.2 seq || continue
+      case $seq in
+        '[A'|OA) key=k ;;
+        '[B'|OB) key=j ;;
+        *) continue ;;
+      esac
+    fi
+    case "$key" in
+      k) cursor=$(( (cursor + total - 1) % total )) ;;
+      j) cursor=$(( (cursor + 1) % total )) ;;
+      ' ') if [[ ${selected[cursor]:-} ]]; then
+             unset 'selected[cursor]'
+           else
+             selected[cursor]=${packages[cursor]}
+           fi ;;
+      a|A) if (( ${#selected[@]} == total )); then selected=(); else selected=("${packages[@]}"); fi ;;
+      q|Q) exit 0 ;;
+      '') if (( ${#selected[@]} )); then break; fi ;;
+    esac
+  done
+
+  printf '\nInstall: %s\nExisting configs will be backed up. Correct links will be skipped.\n' "${selected[*]}"
+  IFS= read -rp 'Proceed? [Y/n] ' answer || exit 0
+  case "$answer" in ''|[Yy]|[Yy][Ee][Ss]) ;; *) printf 'Cancelled.\n'; exit 0 ;; esac
+  trap - INT
+  collect_targets "${selected[@]}"
+}
+
+if (( $# == 0 )); then
+  if [[ ! -t 0 || ! -t 1 ]]; then usage >&2; exit 2; fi
+  choose_packages
+else
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    all) if (( $# != 1 )); then usage >&2; exit 2; fi
+         set -- "${packages[@]}" ;;
   esac
-done
+  collect_targets "$@"
+fi
+
 for target in "${targets[@]}"; do
   if [[ ! -e $repo/$target ]]; then
     printf 'Missing source: %s\n' "$target" >&2
@@ -37,8 +113,8 @@ for target in "${targets[@]}"; do
   src=$repo/$target
   rel=${target#*/}
   dest=$HOME/$rel
-  if [[ -L $dest && $dest -ef $src ]]; then
-    printf 'Already linked: %s\n' "$dest"
+  if linked "$target"; then
+    printf '%sAlready linked:%s %s\n' "$cyan" "$reset" "$dest"
     continue
   fi
   mkdir -p -- "${dest%/*}"
@@ -60,5 +136,5 @@ for target in "${targets[@]}"; do
     fi
     exit 1
   fi
-  printf 'Linked: %s\n' "$dest"
+  printf '%sLinked:%s %s\n' "$green" "$reset" "$dest"
 done
