@@ -1,0 +1,7 @@
+[Unit]
+Description=Commit local changes to linked dotfiles
+
+[Service]
+Type=oneshot
+ExecStart=%h/dotfiles/sync now
+UMask=0077

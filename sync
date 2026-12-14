@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
+cd "$repo"
+source "$repo/packages.bash"
+export GIT_LITERAL_PATHSPECS=1 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1
+
+usage() {
+  echo 'Usage: ./sync enable | disable | status | now'
+  echo 'Commit tracked edits to linked configs locally. No fetch or push.'
+}
+stop() { echo "Sync stopped: $*" >&2; exit 1; }
+
+check_links() {
+  collect_targets "${packages[@]}"
+  active=()
+  for target in "${targets[@]}"; do
+    if linked "$target"; then
+      active+=("$target")
+    else
+      printf 'Not linked, review: %s\n' "$HOME/${target#*/}"
+    fi
+  done
+}
+
+sync_now() {
+  local state path package hooks message
+  local -a files=() changed=()
+  local -A seen=()
+  [[ $(git rev-parse --show-toplevel) == "$repo" ]] || stop 'expected a Git checkout'
+  exec 9>"$(git rev-parse --git-path dotfiles-sync.lock)"
+  flock -n 9 || stop 'another sync is running'
+  [[ $(git branch --show-current) == main ]] || stop 'expected branch main'
+  for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD REBASE_HEAD BISECT_START rebase-apply rebase-merge sequencer; do
+    [[ ! -e $(git rev-parse --git-path "$state") ]] || stop 'Git operation in progress'
+  done
+  git diff --cached --quiet HEAD -- || stop 'resolve staged changes or conflicts first'
+  check_links
+  (( ${#active[@]} )) || stop 'no linked configs'
+  git status --short --untracked-files=all -- "${active[@]}"
+  local -a edits
+  mapfile -d '' -t edits < <(git diff --diff-filter=M --name-only -z -- "${active[@]}")
+  wait "$!"
+  for path in "${edits[@]}"; do
+    case "$path" in
+      nvim/*|alacritty/*)
+        case "$path" in
+          *.lua|*.toml|*.json) ;;
+          *) continue ;;
+        esac ;;
+    esac
+    [[ -f $path && ! -L $path ]] || stop "unexpected file type at $path"
+    files+=("$path")
+    seen[${path%%/*}]=1
+  done
+  if (( ! ${#files[@]} )); then echo 'No eligible edits.'; return; fi
+  for package in "${packages[@]}"; do
+    if [[ ${seen[$package]:-} ]]; then changed+=("$package"); fi
+  done
+  hooks=$(git rev-parse --git-path hooks)
+  for path in "$hooks"/*; do
+    if [[ -f $path && -x $path && $path != *.sample ]]; then
+      stop 'custom Git hooks require manual review'
+    fi
+  done
+  [[ -x sync-hooks/pre-commit ]] || stop 'missing credential check'
+  message="chore(dotfiles): update ${changed[0]}"
+  for package in "${changed[@]:1}"; do message+=", $package"; done
+  git -c core.hooksPath="$repo/sync-hooks" commit --only -m "$message" -- "${files[@]}"
+}
+
+timer=dotfiles-sync.timer
+service=dotfiles-sync.service
+(( $# == 1 )) || { usage >&2; exit 2; }
+case "$1" in
+  enable)
+    [[ $repo == "$HOME/dotfiles" ]] || stop 'the timer requires ~/dotfiles'
+    command -v flock >/dev/null || stop "install flock first"
+    git var GIT_AUTHOR_IDENT >/dev/null
+    git var GIT_COMMITTER_IDENT >/dev/null
+    check_links
+    (( ${#active[@]} )) || stop 'run ./install first'
+    systemctl --user link "$repo/systemd/$service"
+    systemctl --user enable --now "$repo/systemd/$timer"
+    ;;
+  disable) systemctl --user disable --now "$timer" ;;
+  status)
+    systemctl --user show "$timer" -p UnitFileState -p ActiveState -p LastTriggerUSec -p NextElapseUSecMonotonic
+    systemctl --user show "$service" -p Result -p ExecMainExitTimestamp
+    systemctl --user list-timers --all "$timer"
+    check_links
+    git status -sb --untracked-files=all
+    git log -1 --oneline
+    ;;
+  now) sync_now ;;
+  -h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

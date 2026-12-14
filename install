@@ -3,32 +3,13 @@ set -euo pipefail
 
 repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
 : "${HOME:?Set HOME before installing}"
-packages=(nvim zsh tmux starship alacritty bash)
+source "$repo/packages.bash"
 usage() { printf 'Usage: ./install | ./install all | ./install PACKAGE ...\nPackages: %s\n' "${packages[*]}"; }
 
 green= cyan= reset=
 if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} ]]; then
   green=$'\e[32m' cyan=$'\e[36m' reset=$'\e[0m'
 fi
-
-linked() {
-  [[ -L $HOME/${1#*/} && $HOME/${1#*/} -ef $repo/$1 ]]
-}
-
-collect_targets() {
-  local package
-  targets=()
-  for package in "$@"; do
-    case "$package" in
-      nvim|alacritty) targets+=("$package/.config/$package") ;;
-      zsh) targets+=(zsh/.zshrc zsh/.zprofile zsh/.zshenv zsh/.local/share/zsh-fishlike/init.zsh) ;;
-      tmux) targets+=(tmux/.tmux.conf) ;;
-      starship) targets+=(starship/.config/starship.toml) ;;
-      bash) targets+=(bash/.bashrc bash/.profile) ;;
-      *) printf 'Unknown package: %s\n' "$package" >&2; usage >&2; exit 2 ;;
-    esac
-  done
-}
 
 choose_packages() {
   local -a descriptions=(LazyVim 'Fish-like Zsh' 'Catppuccin + plugins' 'Shell prompt' 'Catppuccin Mocha' 'Shell configuration')

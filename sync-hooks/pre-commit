@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# git commit --only provides a temporary index containing the exact snapshot.
+set -euo pipefail
+if ! git diff --cached --quiet --diff-filter=m; then
+  echo 'Sync stopped: only edits to existing files are allowed.' >&2
+  exit 1
+fi
+
+pattern='BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY|gh[pousr]_[[:alnum:]]{20,}|github_pat_[[:alnum:]_]{20,}|(AKIA|ASIA)[A-Z0-9]{16}|sk-[[:alnum:]_-]{20,}|xox[baprs]-|Bearer[[:space:]]+[[:alnum:]_.-]{8,}|://[^/[:space:]]+:[^/[:space:]]+@'
+pattern+='|(pass(word|wd)|token|secret|api[_-]?key|access[_-]?key|private[_-]?key)["'\'']?[[:space:]]*[:=][[:space:]]*[^[:space:]]'
+git diff --cached --name-only -z | while IFS= read -r -d '' path; do
+  if git grep --cached -qiE -e "$pattern" -- "$path"; then
+    printf 'Sync stopped: possible credential in %q. Review manually.\n' "$path" >&2
+    exit 1
+  else
+    result=$?
+    if (( result != 1 )); then exit "$result"; fi
+  fi
+done

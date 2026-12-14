@@ -76,8 +76,35 @@ fi
 
 Use the corresponding paths for other files or directories. Omit trailing slashes for directory links. If there was no previous file, unlink only the verified link.
 
+## Optional local auto-commits
+
+The installer links files immediately. To record edits every 15 minutes while your systemd user manager is running, keep the checkout at `~/dotfiles` on `main`. Install the packages you want first. You need Bash 4.4+, Git with an author identity, systemd user units and `flock` (util-linux). Run these commands as your regular user.
+
+```bash
+cd ~/dotfiles
+./sync enable    # Start the timer and enable it on future logins
+./sync status    # Check links, scheduled runs, last result and working tree
+./sync now       # Run the same local check immediately
+```
+
+Sync only commits changes to already tracked, linked configs. In the Neovim and Alacritty directories it includes Lua, JSON (including lazy-lock.json) and TOML files. New files, deletions, other file types and broken links need review. Use `git status --short` and `./sync status` to find them. If an editor replaces a symlink, compare the standalone file with the repo before reinstalling the package.
+
+A staged change, Git operation, custom executable Git hook, unexpected branch or possible credential can block sync. The credential check covers common patterns and can miss secrets. Keep sensitive values outside the repo. Check `journalctl --user -u dotfiles-sync.service -n 30` for details. Run `./sync disable` to stop future checks before manual maintenance, restoring backups or moving the checkout. Existing links and commits stay in place.
+
+To approve a new file, inspect it first, then run `git add -- path/to/file`, review `git diff --cached` and commit manually. Use the same steps for an intentional deletion. Re-enable the timer after maintenance.
+
+Sync never fetches or pushes. Before publishing, review **every** outgoing commit, including edits that a later commit removed. If a secret appears anywhere, do not push. Rotate the credential and clean the unpublished history first.
+
+```bash
+git log --oneline origin/main..HEAD
+git log -p origin/main..HEAD
+git diff origin/main..HEAD
+```
+
+Run `git push` only after checking the commits. To test sync in a disposable checkout, run `bash tests/sync.bash`.
+
 ## Git and maintenance
 
 Set your own Git author name and email before committing. For GitHub CLI authentication run `gh auth login` and `gh auth setup-git` separately. Review `git diff --cached` before committing.
 
-To add a package, mirror its home paths under a new package directory. Add its name to the packages array, its description in the same position in descriptions, and its targets to the case statement in install. Test with `HOME="$(mktemp -d)" ./install PACKAGE` before using your real home.
+To add a package, mirror its home paths under a new package directory. Add its name to the packages array in packages.bash, its description in the same position in install, and its targets to the case statement in packages.bash. Test with `HOME="$(mktemp -d)" ./install PACKAGE` before using your real home.
