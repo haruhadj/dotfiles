@@ -1,0 +1,12 @@
+*~
+*.swp
+*.swo
+*.bak
+*.log
+.env
+.env.*
+.zsh_history
+.bash_history
+.zcompdump*
+/zsh/.local/share/zsh-fishlike/plugins/
+/tmux/.tmux/

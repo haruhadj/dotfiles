@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
+: "${HOME:?Set HOME before installing}"
+packages=(nvim zsh tmux starship alacritty bash)
+usage() { printf 'Usage: ./install all | ./install PACKAGE ...\nPackages: %s\n' "${packages[*]}"; }
+
+if (( $# == 0 )); then usage >&2; exit 2; fi
+case "$1" in
+  -h|--help) usage; exit 0 ;;
+  all) if (( $# != 1 )); then usage >&2; exit 2; fi
+       set -- "${packages[@]}" ;;
+esac
+
+# Collect every target before touching HOME.
+targets=()
+for package in "$@"; do
+  case "$package" in
+    nvim|alacritty) targets+=("$package/.config/$package") ;;
+    zsh) targets+=(zsh/.zshrc zsh/.zprofile zsh/.zshenv zsh/.local/share/zsh-fishlike/init.zsh) ;;
+    tmux) targets+=(tmux/.tmux.conf) ;;
+    starship) targets+=(starship/.config/starship.toml) ;;
+    bash) targets+=(bash/.bashrc bash/.profile) ;;
+    *) printf 'Unknown package: %s\n' "$package" >&2; usage >&2; exit 2 ;;
+  esac
+done
+for target in "${targets[@]}"; do
+  if [[ ! -e $repo/$target ]]; then
+    printf 'Missing source: %s\n' "$target" >&2
+    exit 1
+  fi
+done
+
+backup=
+for target in "${targets[@]}"; do
+  src=$repo/$target
+  rel=${target#*/}
+  dest=$HOME/$rel
+  if [[ -L $dest && $dest -ef $src ]]; then
+    printf 'Already linked: %s\n' "$dest"
+    continue
+  fi
+  mkdir -p -- "${dest%/*}"
+  saved=
+  if [[ -e $dest || -L $dest ]]; then
+    if [[ -z $backup ]]; then
+      base=$HOME/.local/state/dotfiles/backups
+      mkdir -p -- "$base"
+      backup=$(mktemp -d "$base/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+      printf 'Backup: %s\n' "$backup"
+    fi
+    saved=$backup/$rel
+    mkdir -p -- "${saved%/*}"
+    mv -T -- "$dest" "$saved"
+  fi
+  if ! ln -sT -- "$src" "$dest"; then
+    if [[ -n $saved && ! -e $dest && ! -L $dest ]]; then
+      mv -T -- "$saved" "$dest"
+    fi
+    exit 1
+  fi
+  printf 'Linked: %s\n' "$dest"
+done
