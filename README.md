@@ -2,16 +2,22 @@
 
 Six packages for Linux with Bash and GNU coreutils. Keep this checkout in place after installing. The installer links your home files to it, so edits are visible in Git.
 
-## Install
+## Quick Start
 
-From the checkout, run one of these commands as your regular user.
+With Git installed, run these commands as your regular user to open the interactive installer. If you already cloned the repository, skip the first line.
 
 ```bash
+git clone https://github.com/haruhadj/dotfiles.git ~/dotfiles
 cd ~/dotfiles
-./install                 # Interactive menu
+./install
+```
+
+To skip the menu, run one of these commands from `~/dotfiles` instead of `./install`.
+
+```bash
+./install all
 ./install nvim
 ./install zsh starship tmux
-./install all
 ```
 
 The menu starts with nothing selected. Use **↑/↓** or **k/j** to move, **Space** to toggle, **A** to select or clear all, and **Enter** to review. Press **Q** to quit or **Ctrl+C** to cancel before installing. Confirm with Enter or Y. Installed and partially linked packages are marked automatically. Set `NO_COLOR=1` to disable colors.
